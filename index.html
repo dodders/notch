@@ -11,6 +11,7 @@ button,select{font:inherit;padding:10px 14px;border-radius:10px;border:1px solid
 button.main{background:var(--acc);border-color:var(--acc);color:var(--bg);font-weight:600}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}.row>button{flex:1}
 input[type=range]{width:100%;accent-color:var(--acc);height:36px}.big{font-size:2rem;font-weight:700;text-align:center}
+#ml{list-style:none;margin:0;padding:0}#ml li{display:flex;justify-content:space-between;align-items:center;gap:8px;border-top:1px solid var(--line);padding:4px 0}
 </style></head><body><main>
 <h1>Notch</h1>
 <p>Sound with a gap around your tinnitus pitch. Experimental: evidence is mixed, and this is not a medical device. Keep it quiet, at or below your tinnitus, and stop if it gets worse. One-sided, pulsing or sudden changes need a doctor.</p>
@@ -26,7 +27,7 @@ input[type=range]{width:100%;accent-color:var(--acc);height:36px}.big{font-size:
 <p>Octave check (people often match an octave off). Try each, then pick the closest:</p>
 <div class="row"><button data-o="0.5">Octave down</button><button data-o="2">Octave up</button></div>
 <div class="row"><button id="save">Save this match</button><button id="reset">Reset to 4,000 Hz</button></div>
-<p id="matches"></p></section>
+<p id="matches"></p><ul id="ml"></ul></section>
 
 <section><h2>2. Listen</h2>
 <p>Notch: <b id="band"></b></p>
@@ -67,7 +68,9 @@ $('tone').onclick=()=>{if(tone)return stopTone();stop();ctx();tone=ac.createOsci
 $('tvol').oninput=()=>{if(tone)toneGain.gain.setTargetAtTime(gainOf($('tvol'),.25),ac.currentTime,.02)};
 $('ear').onchange=()=>{if(tone)pan.pan.value=+$('ear').value};
 function median(a){const s=[...a].sort((x,y)=>x-y),m=s.length>>1;return s.length%2?s[m]:Math.round(Math.sqrt(s[m-1]*s[m]))}
-function showM(){$('matches').textContent=matches.length?'Saved: '+matches.join(', ')+' Hz. Using the middle value. Aim for 3 matches.':''}
+function showM(){$('matches').textContent=matches.length?'Using the middle value. Aim for 3 matches.':'';
+ $('ml').innerHTML=matches.map((m,i)=>'<li><span>'+m.toLocaleString()+' Hz</span><button data-d="'+i+'" aria-label="Delete '+m+' Hz">Delete</button></li>').join('');
+ document.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>{matches.splice(b.dataset.d,1);store('notch.m',matches);showM()})}
 $('reset').onclick=()=>{setF(4000);rebuild()};
 $('save').onclick=()=>{matches=[...matches,f].slice(-3);store('notch.m',matches);showM();stopTone();if(matches.length==3){setF(median(matches));rebuild()}};
 /* 8th-order Butterworth applied twice on each side of a one-octave gap. Web Audio takes low/high-pass Q in dB. */
