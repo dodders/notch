@@ -76,7 +76,13 @@ $('save').onclick=()=>{matches=[...matches,f].slice(-3);store('notch.m',matches)
 /* 8th-order Butterworth applied twice on each side of a one-octave gap. Web Audio takes low/high-pass Q in dB. */
 function chain(input,type,hz){let n=input;for(let r=0;r<2;r++)for(const q of[.5098,.6013,.9,2.5629]){const b=input.context.createBiquadFilter();b.type=type;b.frequency.value=hz;b.Q.value=20*Math.log10(q);n.connect(b);n=b}return n}
 function noise(kind){const len=ac.sampleRate*23,buf=ac.createBuffer(2,len,ac.sampleRate);for(let c=0;c<2;c++){const d=buf.getChannelData(c);let a=0,b=0,g=0;for(let i=0;i<len;i++){const w=Math.random()*2-1;if(kind=='white')d[i]=w*.3;else{a=.99765*a+w*.099046;b=.963*b+w*.2965164;g=.57*g+w*1.0526913;d[i]=(a+b+g+w*.1848)*.11}}}return buf}
-const audio=$('audio');let url=null;
+const audio=$('audio'),a2=new Audio();a2.playsInline=true;let url=null,A=audio,B=a2,xt=0,xs=0;
+/* Looping noise: a single looping element leaves a tiny gap at the seam, so two copies take turns and crossfade just before the end. */
+a2.volume=.5;const VOL=a2.volume==.5;a2.volume=1;
+function xf(){if(xs||!playing||!B.src||A.duration-A.currentTime>2)return;xs=1;const F=VOL?1:.2,t0=performance.now();B.currentTime=0;B.volume=0;B.play().catch(()=>{});
+ xt=setInterval(()=>{const p=Math.min(1,(performance.now()-t0)/1e3/F);if(VOL){A.volume=Math.cos(p*Math.PI/2);B.volume=Math.sin(p*Math.PI/2)}else B.volume=1;
+  if(p>=1){clearInterval(xt);xt=0;A.pause();A.volume=1;B.volume=1;[A,B]=[B,A];xs=0}},40)}
+function xr(){clearInterval(xt);xt=0;xs=0;a2.pause();audio.volume=a2.volume=1;A=audio;B=a2}
 function wav(b){const ch=b.numberOfChannels,n=b.length,v=new DataView(new ArrayBuffer(44+n*ch*2)),w=(o,t)=>[...t].forEach((c,i)=>v.setUint8(o+i,c.charCodeAt(0)));
  w(0,'RIFF');v.setUint32(4,36+n*ch*2,true);w(8,'WAVEfmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,ch,true);v.setUint32(24,b.sampleRate,true);v.setUint32(28,b.sampleRate*ch*2,true);v.setUint16(32,ch*2,true);v.setUint16(34,16,true);w(36,'data');v.setUint32(40,n*ch*2,true);
  const d=[...Array(ch)].map((_,c)=>b.getChannelData(c));let o=44;for(let i=0;i<n;i++)for(let c=0;c<ch;c++,o+=2)v.setInt16(o,Math.max(-1,Math.min(1,d[c][i]))*32767,true);return new Blob([v],{type:'audio/wav'})}
@@ -84,20 +90,20 @@ function wav(b){const ch=b.numberOfChannels,n=b.length,v=new DataView(new ArrayB
 async function render(buf,loop){const sr=buf.sampleRate,skip=loop?sr*2:0,o=new OfflineAudioContext(Math.min(2,buf.numberOfChannels),buf.length,sr),src=o.createBufferSource(),g=o.createGain();src.buffer=buf;g.gain.value=gainOf($('vol'),.8);g.connect(o.destination);
  if(!$('notch').checked)src.connect(g);else{chain(src,'lowpass',f/Math.SQRT2).connect(g);if(f*Math.SQRT2<sr*.45)chain(src,'highpass',f*Math.SQRT2).connect(g)}
  src.start();let r=await o.startRendering();if(skip){const L=r.length-skip-sr,t=new AudioBuffer({numberOfChannels:r.numberOfChannels,length:L,sampleRate:sr});for(let c=0;c<r.numberOfChannels;c++){const d=r.getChannelData(c),o=d.slice(skip,skip+L);for(let i=0;i<sr;i++){const p=i/sr*Math.PI/2;o[i]=o[i]*Math.sin(p)+d[skip+L+i]*Math.cos(p)}t.copyToChannel(o,c)}r=t}return wav(r)}
-async function start(at=0){stopTone();ctx();const t=++token,kind=$('src').value;let buf,name='';
+async function start(at=0){stopTone();xr();ctx();const t=++token,kind=$('src').value;let buf,name='';
  if(kind=='file'){if(!queue.length){$('track').textContent='Choose audio files first.';$('files').click();return}
   const file=queue[qi%queue.length];name=file.name;$('track').textContent='Preparing '+name+'…';
   try{buf=await ac.decodeAudioData(await file.arrayBuffer())}catch{$('track').textContent="Can't play "+name+'. Try an MP3, M4A or WAV without copy protection.';return}}
  else{$('track').textContent='Preparing…';buf=noise(kind)}
  const blob=await render(buf,kind!='file');if(t!==token)return;
- if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(blob);audio.src=url;audio.loop=kind!='file';if(at)audio.currentTime=at;
+ if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(blob);audio.src=url;audio.loop=kind!='file';if(kind!='file')a2.src=url,a2.loop=true,a2.load();else a2.removeAttribute('src');if(at)audio.currentTime=at;
  try{await audio.play()}catch{$('track').textContent='Ready. Press Play again.';return}
  playing=true;$('track').textContent=name;$('play').textContent='Stop';
  if('mediaSession'in navigator)navigator.mediaSession.metadata=new MediaMetadata({title:name||'Notched noise',artist:'Notch'})}
-function stop(){token++;playing=false;audio.pause();$('play').textContent='Play'}
+function stop(){token++;playing=false;xr();audio.pause();$('play').textContent='Play'}
 function rebuild(){if(playing)start($('src').value=='file'?audio.currentTime:0)}
 audio.onended=()=>{if(playing){qi++;start()}};
-audio.onpause=()=>{if(!audio.ended){playing=false;$('play').textContent='Play'}};
+audio.onpause=()=>{if(!audio.ended&&!xs){playing=false;$('play').textContent='Play'}};
 audio.onplay=()=>{playing=true;$('play').textContent='Stop'};
 $('play').onclick=()=>playing?stop():start();
 $('notch').onchange=rebuild;
@@ -106,7 +112,7 @@ $('src').onchange=()=>{const was=playing;stop();if($('src').value=='file')$('fil
 $('files').onchange=e=>{queue=[...e.target.files];qi=0;$('track').textContent=queue.length+' file(s) ready. Press Play.'};
 const today=()=>new Date().toLocaleDateString('en-CA');
 function showT(){const s=days[today()]||0;$('time').textContent='Listened today: '+Math.floor(s/60)+' min'}
-let last=0,acc=0;audio.ontimeupdate=()=>{const d=audio.currentTime-last;last=audio.currentTime;if(d>0&&d<90){acc+=d;const n=Math.floor(acc);if(n){acc-=n;days[today()]=(days[today()]||0)+n;store('notch.t',days);showT()}}};
+let last=0,acc=0;audio.ontimeupdate=a2.ontimeupdate=function(){if(this!==A)return;const c=A.currentTime,d=c-last;last=c;if(B.src&&!xs&&A.duration&&A.duration-c<1.6)setTimeout(xf,Math.max(0,(A.duration-c-(VOL?1:.2)-.1)*1e3));if(d>0&&d<90){acc+=d;const n=Math.floor(acc);if(n){acc-=n;days[today()]=(days[today()]||0)+n;store('notch.t',days);showT()}}};
 $('loud').oninput=e=>$('lv').textContent=e.target.value;$('bother').oninput=e=>$('bv').textContent=e.target.value;
 function showR(){$('hist').innerText=ratings.slice(-12).map(r=>r.d+': loudness '+r.l+', bother '+r.b).join('\n')}
 $('log').onclick=()=>{ratings=ratings.filter(r=>r.d!=today()).concat({d:today(),l:+$('loud').value,b:+$('bother').value});store('notch.r',ratings);showR()};
