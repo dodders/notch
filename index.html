@@ -25,7 +25,7 @@ input[type=range]{width:100%;accent-color:var(--acc);height:36px}.big{font-size:
 <div class="row"><button class="main" id="tone">Play tone</button></div>
 <p>Octave check (people often match an octave off). Try each, then pick the closest:</p>
 <div class="row"><button data-o="0.5">Octave down</button><button data-o="2">Octave up</button></div>
-<div class="row"><button id="save">Save this match</button></div>
+<div class="row"><button id="save">Save this match</button><button id="reset">Reset to 4,000 Hz</button></div>
 <p id="matches"></p></section>
 
 <section><h2>2. Listen</h2>
@@ -68,6 +68,7 @@ $('tvol').oninput=()=>{if(tone)toneGain.gain.setTargetAtTime(gainOf($('tvol'),.2
 $('ear').onchange=()=>{if(tone)pan.pan.value=+$('ear').value};
 function median(a){const s=[...a].sort((x,y)=>x-y),m=s.length>>1;return s.length%2?s[m]:Math.round(Math.sqrt(s[m-1]*s[m]))}
 function showM(){$('matches').textContent=matches.length?'Saved: '+matches.join(', ')+' Hz. Using the middle value. Aim for 3 matches.':''}
+$('reset').onclick=()=>{setF(4000);rebuild()};
 $('save').onclick=()=>{matches=[...matches,f].slice(-3);store('notch.m',matches);showM();stopTone();if(matches.length==3){setF(median(matches));rebuild()}};
 /* 8th-order Butterworth applied twice on each side of a one-octave gap. Web Audio takes low/high-pass Q in dB. */
 function chain(input,type,hz){let n=input;for(let r=0;r<2;r++)for(const q of[.5098,.6013,.9,2.5629]){const b=input.context.createBiquadFilter();b.type=type;b.frequency.value=hz;b.Q.value=20*Math.log10(q);n.connect(b);n=b}return n}
