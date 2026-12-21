@@ -75,7 +75,7 @@ $('reset').onclick=()=>{setF(4000);rebuild()};
 $('save').onclick=()=>{matches=[...matches,f].slice(-3);store('notch.m',matches);showM();stopTone();if(matches.length==3){setF(median(matches));rebuild()}};
 /* 8th-order Butterworth applied twice on each side of a one-octave gap. Web Audio takes low/high-pass Q in dB. */
 function chain(input,type,hz){let n=input;for(let r=0;r<2;r++)for(const q of[.5098,.6013,.9,2.5629]){const b=input.context.createBiquadFilter();b.type=type;b.frequency.value=hz;b.Q.value=20*Math.log10(q);n.connect(b);n=b}return n}
-function noise(kind){const len=ac.sampleRate*20,buf=ac.createBuffer(2,len,ac.sampleRate);for(let c=0;c<2;c++){const d=buf.getChannelData(c);let a=0,b=0,g=0;for(let i=0;i<len;i++){const w=Math.random()*2-1;if(kind=='white')d[i]=w*.3;else{a=.99765*a+w*.099046;b=.963*b+w*.2965164;g=.57*g+w*1.0526913;d[i]=(a+b+g+w*.1848)*.11}}}return buf}
+function noise(kind){const len=ac.sampleRate*23,buf=ac.createBuffer(2,len,ac.sampleRate);for(let c=0;c<2;c++){const d=buf.getChannelData(c);let a=0,b=0,g=0;for(let i=0;i<len;i++){const w=Math.random()*2-1;if(kind=='white')d[i]=w*.3;else{a=.99765*a+w*.099046;b=.963*b+w*.2965164;g=.57*g+w*1.0526913;d[i]=(a+b+g+w*.1848)*.11}}}return buf}
 const audio=$('audio');let url=null;
 function wav(b){const ch=b.numberOfChannels,n=b.length,v=new DataView(new ArrayBuffer(44+n*ch*2)),w=(o,t)=>[...t].forEach((c,i)=>v.setUint8(o+i,c.charCodeAt(0)));
  w(0,'RIFF');v.setUint32(4,36+n*ch*2,true);w(8,'WAVEfmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,ch,true);v.setUint32(24,b.sampleRate,true);v.setUint32(28,b.sampleRate*ch*2,true);v.setUint16(32,ch*2,true);v.setUint16(34,16,true);w(36,'data');v.setUint32(40,n*ch*2,true);
@@ -83,7 +83,7 @@ function wav(b){const ch=b.numberOfChannels,n=b.length,v=new DataView(new ArrayB
 /* Filter the whole sound first, then hand a finished file to the audio player, which phones keep running more readily. */
 async function render(buf,loop){const sr=buf.sampleRate,skip=loop?sr*2:0,o=new OfflineAudioContext(Math.min(2,buf.numberOfChannels),buf.length,sr),src=o.createBufferSource(),g=o.createGain();src.buffer=buf;g.gain.value=gainOf($('vol'),.8);g.connect(o.destination);
  if(!$('notch').checked)src.connect(g);else{chain(src,'lowpass',f/Math.SQRT2).connect(g);if(f*Math.SQRT2<sr*.45)chain(src,'highpass',f*Math.SQRT2).connect(g)}
- src.start();let r=await o.startRendering();if(skip){const t=new AudioBuffer({numberOfChannels:r.numberOfChannels,length:r.length-skip,sampleRate:sr});for(let c=0;c<r.numberOfChannels;c++)t.copyToChannel(r.getChannelData(c).subarray(skip),c);r=t}return wav(r)}
+ src.start();let r=await o.startRendering();if(skip){const L=r.length-skip-sr,t=new AudioBuffer({numberOfChannels:r.numberOfChannels,length:L,sampleRate:sr});for(let c=0;c<r.numberOfChannels;c++){const d=r.getChannelData(c),o=d.slice(skip,skip+L);for(let i=0;i<sr;i++){const p=i/sr*Math.PI/2;o[i]=o[i]*Math.sin(p)+d[skip+L+i]*Math.cos(p)}t.copyToChannel(o,c)}r=t}return wav(r)}
 async function start(at=0){stopTone();ctx();const t=++token,kind=$('src').value;let buf,name='';
  if(kind=='file'){if(!queue.length){$('track').textContent='Choose audio files first.';$('files').click();return}
   const file=queue[qi%queue.length];name=file.name;$('track').textContent='Preparing '+name+'…';
