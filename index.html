@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Notch: tinnitus sound therapy</title><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><meta name="theme-color" content="#0f6e6a"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Notch">
+<style>
+:root{--bg:#f6f5f2;--card:#fff;--fg:#1d2430;--mut:#646c78;--acc:#0f6e6a;--line:#ddd9d0}
+@media(prefers-color-scheme:dark){:root{--bg:#12161c;--card:#1b212a;--fg:#e8eaed;--mut:#9aa3af;--acc:#4fc0b8;--line:#2c343f}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.45 system-ui,sans-serif;padding:16px}
+main{max-width:520px;margin:auto}h1{font-size:1.4rem;margin:4px 0}h2{font-size:1.05rem;margin:0 0 8px}
+section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin:12px 0}
+p{margin:6px 0;color:var(--mut);font-size:.9rem}label{display:block;margin:10px 0 4px}
+button,select{font:inherit;padding:10px 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--fg);min-height:44px}
+button.main{background:var(--acc);border-color:var(--acc);color:var(--bg);font-weight:600}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}.row>button{flex:1}
+input[type=range]{width:100%;accent-color:var(--acc);height:36px}.big{font-size:2rem;font-weight:700;text-align:center}
+</style></head><body><main>
+<h1>Notch</h1>
+<p>Sound with a gap around your tinnitus pitch. Experimental: evidence is mixed, and this is not a medical device. Keep it quiet, at or below your tinnitus, and stop if it gets worse. One-sided, pulsing or sudden changes need a doctor.</p>
+
+<section><h2>1. Match your pitch</h2>
+<p>Use headphones. Turn your device volume low first. Move the slider until the tone is closest to your tinnitus.</p>
+<div class="big" id="hz"></div>
+<input type="range" id="freq" min="0" max="1000" aria-label="Tone pitch">
+<div class="row"><button data-n="-1">Lower</button><button data-n="1">Higher</button></div>
+<label for="ear">Play in</label><select id="ear"><option value="0">Both ears</option><option value="-1">Left ear</option><option value="1">Right ear</option></select>
+<label for="tvol">Tone volume</label><input type="range" id="tvol" min="0" max="100" value="20">
+<div class="row"><button class="main" id="tone">Play tone</button></div>
+<p>Octave check (people often match an octave off). Try each, then pick the closest:</p>
+<div class="row"><button data-o="0.5">Octave down</button><button data-o="2">Octave up</button></div>
+<div class="row"><button id="save">Save this match</button></div>
+<p id="matches"></p></section>
+
+<section><h2>2. Listen</h2>
+<p>Notch: <b id="band"></b></p>
+<label for="src">Sound</label><select id="src"><option value="pink">Soft noise (pink)</option><option value="white">Bright noise (white)</option><option value="file">My own music files</option></select>
+<input type="file" id="files" accept="audio/*" multiple hidden>
+<p id="track"></p>
+<label for="vol">Volume</label><input type="range" id="vol" min="0" max="100" value="25">
+<label><input type="checkbox" id="notch" checked> Notch on</label>
+<div class="row"><button class="main" id="play">Play</button></div>
+<audio id="audio" playsinline></audio><p id="time"></p></section>
+
+<section><h2>3. Track it</h2>
+<p>Once a week, at a similar time and before listening, rate both. Give it about 3 months.</p>
+<label for="loud">Loudness: <b id="lv">5</b>/10</label><input type="range" id="loud" min="0" max="10" value="5">
+<label for="bother">Bother: <b id="bv">5</b>/10</label><input type="range" id="bother" min="0" max="10" value="5">
+<div class="row"><button id="log">Save rating</button></div><p id="hist"></p></section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
+const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
+const MIN=250,MAX=16000;
+let f=load('notch.f',4000),matches=load('notch.m',[]),ratings=load('notch.r',[]),days=load('notch.t',{});
+let ac,tone,toneGain,pan,queue=[],qi=0,playing=false,token=0;
+function ctx(){if(!ac){ac=new (window.AudioContext||window.webkitAudioContext)();try{navigator.audioSession.type='playback'}catch{}}ac.resume();return ac}
+const gainOf=(el,max)=>Math.pow(el.value/100,2)*max;
+function setF(v,keep){f=Math.round(Math.min(MAX,Math.max(MIN,v)));if(!keep)$('freq').value=Math.round(1000*Math.log(f/MIN)/Math.log(MAX/MIN));
+ $('hz').textContent=f.toLocaleString()+' Hz';$('band').textContent=Math.round(f/Math.SQRT2).toLocaleString()+' to '+Math.round(f*Math.SQRT2).toLocaleString()+' Hz removed';
+ store('notch.f',f);if(tone)tone.frequency.setTargetAtTime(f,ac.currentTime,.02)}
+$('freq').oninput=e=>setF(MIN*Math.pow(MAX/MIN,e.target.value/1000),true);
+$('freq').onchange=()=>rebuild();
+document.querySelectorAll('[data-n]').forEach(b=>b.onclick=()=>{setF(f*Math.pow(2,b.dataset.n/48));rebuild()});
+document.querySelectorAll('[data-o]').forEach(b=>b.onclick=()=>{setF(f*b.dataset.o);rebuild()});
+function stopTone(){if(!tone)return;tone.stop(ac.currentTime+.05);toneGain.gain.setTargetAtTime(0,ac.currentTime,.01);tone=null;$('tone').textContent='Play tone'}
+$('tone').onclick=()=>{if(tone)return stopTone();stop();ctx();tone=ac.createOscillator();toneGain=ac.createGain();pan=ac.createStereoPanner();
+ tone.frequency.value=f;pan.pan.value=+$('ear').value;toneGain.gain.value=0;toneGain.gain.setTargetAtTime(gainOf($('tvol'),.25),ac.currentTime,.1);
+ tone.connect(toneGain).connect(pan).connect(ac.destination);tone.start();$('tone').textContent='Stop tone'};
+$('tvol').oninput=()=>{if(tone)toneGain.gain.setTargetAtTime(gainOf($('tvol'),.25),ac.currentTime,.02)};
+$('ear').onchange=()=>{if(tone)pan.pan.value=+$('ear').value};
+function median(a){const s=[...a].sort((x,y)=>x-y),m=s.length>>1;return s.length%2?s[m]:Math.round(Math.sqrt(s[m-1]*s[m]))}
+function showM(){$('matches').textContent=matches.length?'Saved: '+matches.join(', ')+' Hz. Using the middle value. Aim for 3 matches.':''}
+$('save').onclick=()=>{matches=[...matches,f].slice(-3);store('notch.m',matches);showM();stopTone();if(matches.length==3){setF(median(matches));rebuild()}};
+/* 8th-order Butterworth applied twice on each side of a one-octave gap. Web Audio takes low/high-pass Q in dB. */
+function chain(input,type,hz){let n=input;for(let r=0;r<2;r++)for(const q of[.5098,.6013,.9,2.5629]){const b=input.context.createBiquadFilter();b.type=type;b.frequency.value=hz;b.Q.value=20*Math.log10(q);n.connect(b);n=b}return n}
+function noise(kind){const len=ac.sampleRate*20,buf=ac.createBuffer(2,len,ac.sampleRate);for(let c=0;c<2;c++){const d=buf.getChannelData(c);let a=0,b=0,g=0;for(let i=0;i<len;i++){const w=Math.random()*2-1;if(kind=='white')d[i]=w*.3;else{a=.99765*a+w*.099046;b=.963*b+w*.2965164;g=.57*g+w*1.0526913;d[i]=(a+b+g+w*.1848)*.11}}}return buf}
+const audio=$('audio');let url=null;
+function wav(b){const ch=b.numberOfChannels,n=b.length,v=new DataView(new ArrayBuffer(44+n*ch*2)),w=(o,t)=>[...t].forEach((c,i)=>v.setUint8(o+i,c.charCodeAt(0)));
+ w(0,'RIFF');v.setUint32(4,36+n*ch*2,true);w(8,'WAVEfmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,ch,true);v.setUint32(24,b.sampleRate,true);v.setUint32(28,b.sampleRate*ch*2,true);v.setUint16(32,ch*2,true);v.setUint16(34,16,true);w(36,'data');v.setUint32(40,n*ch*2,true);
+ const d=[...Array(ch)].map((_,c)=>b.getChannelData(c));let o=44;for(let i=0;i<n;i++)for(let c=0;c<ch;c++,o+=2)v.setInt16(o,Math.max(-1,Math.min(1,d[c][i]))*32767,true);return new Blob([v],{type:'audio/wav'})}
+/* Filter the whole sound first, then hand a finished file to the audio player, which phones keep running more readily. */
+async function render(buf,loop){const sr=buf.sampleRate,skip=loop?sr*2:0,o=new OfflineAudioContext(Math.min(2,buf.numberOfChannels),buf.length,sr),src=o.createBufferSource(),g=o.createGain();src.buffer=buf;g.gain.value=gainOf($('vol'),.8);g.connect(o.destination);
+ if(!$('notch').checked)src.connect(g);else{chain(src,'lowpass',f/Math.SQRT2).connect(g);if(f*Math.SQRT2<sr*.45)chain(src,'highpass',f*Math.SQRT2).connect(g)}
+ src.start();let r=await o.startRendering();if(skip){const t=new AudioBuffer({numberOfChannels:r.numberOfChannels,length:r.length-skip,sampleRate:sr});for(let c=0;c<r.numberOfChannels;c++)t.copyToChannel(r.getChannelData(c).subarray(skip),c);r=t}return wav(r)}
+async function start(at=0){stopTone();ctx();const t=++token,kind=$('src').value;let buf,name='';
+ if(kind=='file'){if(!queue.length){$('track').textContent='Choose audio files first.';$('files').click();return}
+  const file=queue[qi%queue.length];name=file.name;$('track').textContent='Preparing '+name+'…';
+  try{buf=await ac.decodeAudioData(await file.arrayBuffer())}catch{$('track').textContent="Can't play "+name+'. Try an MP3, M4A or WAV without copy protection.';return}}
+ else{$('track').textContent='Preparing…';buf=noise(kind)}
+ const blob=await render(buf,kind!='file');if(t!==token)return;
+ if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(blob);audio.src=url;audio.loop=kind!='file';if(at)audio.currentTime=at;
+ try{await audio.play()}catch{$('track').textContent='Ready. Press Play again.';return}
+ playing=true;$('track').textContent=name;$('play').textContent='Stop';
+ if('mediaSession'in navigator)navigator.mediaSession.metadata=new MediaMetadata({title:name||'Notched noise',artist:'Notch'})}
+function stop(){token++;playing=false;audio.pause();$('play').textContent='Play'}
+function rebuild(){if(playing)start($('src').value=='file'?audio.currentTime:0)}
+audio.onended=()=>{if(playing){qi++;start()}};
+audio.onpause=()=>{if(!audio.ended){playing=false;$('play').textContent='Play'}};
+audio.onplay=()=>{playing=true;$('play').textContent='Stop'};
+$('play').onclick=()=>playing?stop():start();
+$('notch').onchange=rebuild;
+$('vol').onchange=()=>rebuild();
+$('src').onchange=()=>{const was=playing;stop();if($('src').value=='file')$('files').click();else if(was)start()};
+$('files').onchange=e=>{queue=[...e.target.files];qi=0;$('track').textContent=queue.length+' file(s) ready. Press Play.'};
+const today=()=>new Date().toLocaleDateString('en-CA');
+function showT(){const s=days[today()]||0;$('time').textContent='Listened today: '+Math.floor(s/60)+' min'}
+let last=0,acc=0;audio.ontimeupdate=()=>{const d=audio.currentTime-last;last=audio.currentTime;if(d>0&&d<90){acc+=d;const n=Math.floor(acc);if(n){acc-=n;days[today()]=(days[today()]||0)+n;store('notch.t',days);showT()}}};
+$('loud').oninput=e=>$('lv').textContent=e.target.value;$('bother').oninput=e=>$('bv').textContent=e.target.value;
+function showR(){$('hist').innerText=ratings.slice(-12).map(r=>r.d+': loudness '+r.l+', bother '+r.b).join('\n')}
+$('log').onclick=()=>{ratings=ratings.filter(r=>r.d!=today()).concat({d:today(),l:+$('loud').value,b:+$('bother').value});store('notch.r',ratings);showR()};
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
+setF(f);showM();showT();showR();
+</script></body></html>
